@@ -1,231 +1,157 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Student Management | Premium Experience (MySQL)</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Student Management System</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-
 <body>
-    <div class="app-background"></div>
-    <div class="glass-container">
-        <header>
-            <h1>Student Management</h1>
-            <p>Powered by FastAPI &amp; MySQL.</p>
-        </header>
+    <!-- Top bar: login form and student manager are on the same page -->
+    <header>
+        <h1>Student Manager</h1>
+        {% if not logged_in %}
+        <form class="login" method="post">
+            <input name="username" placeholder="Username" required>
+            <input name="password" type="password" placeholder="Password" required>
+            <button>Log in</button>
+        </form>
+        {% else %}
+        <div>Logged in as <b>admin</b> <a href="/logout">Logout</a></div>
+        {% endif %}
+    </header>
 
-        <main>
-            <div class="input-panel">
-                <div class="input-wrapper">
-                    <i class="ph ph-user icon"></i>
-                    <input type="text" id="nameInput" placeholder="Name" onkeypress="handleKeyPress(event)">
-                </div>
-                <div class="input-wrapper">
-                    <i class="ph ph-book-open icon"></i>
-                    <input type="text" id="courseInput" placeholder="Course" onkeypress="handleKeyPress(event)">
-                </div>
-                <div class="input-wrapper">
-                    <i class="ph ph-calendar icon"></i>
-                    <input type="number" id="ageInput" placeholder="Age" onkeypress="handleKeyPress(event)">
-                </div>
-                <div class="input-wrapper">
-                    <i class="ph ph-star icon"></i>
-                    <input type="number" step="any" id="marksInput" placeholder="Marks" onkeypress="handleKeyPress(event)">
-                </div>
-                <button class="add-btn" onclick="addStudent()">Add</button>
-            </div>
+    <main>
+        {% if not logged_in %}
+        <p class="notice">{{ error or 'Log in above to add and view students.' }}</p>
+        {% endif %}
 
-            <div class="students-wrapper">
-                <ul id="studentList"></ul>
-                <div id="emptyState" class="empty-state" style="display: none;">
-                    <i class="ph-duotone ph-student"></i>
-                    <p>No students yet!</p>
-                </div>
-            </div>
-        </main>
-        <div id="statusMessage"></div>
-    </div>
+        <!-- "disabled" locks the fields until login -->
+        <form id="addForm">
+            <fieldset class="card" {% if not logged_in %}disabled{% endif %}>
+                <input name="name" placeholder="Student name" required maxlength="100">
+                <input name="course" placeholder="Course" required maxlength="100">
+                <input name="department" placeholder="Department" required maxlength="100">
+                <select name="gender" required>
+                    <option value="">Gender</option><option>Male</option><option>Female</option><option>Other</option>
+                </select>
+                <input name="age" type="number" placeholder="Age" required min="1" max="120">
+                <button>Save student</button>
+                <button type="button" class="plain" onclick="clearForm()">Clear</button>
+            </fieldset>
+        </form>
+        <p id="message"></p>
 
-    <!-- Edit Modal Dialog -->
-    <div id="editModal" class="modal-overlay">
-        <div class="modal-content">
-            <h2>Edit Student</h2>
-            <input type="text" id="editNameInput" placeholder="Name">
-            <input type="text" id="editCourseInput" placeholder="Course">
-            <input type="number" id="editAgeInput" placeholder="Age">
-            <input type="number" step="any" id="editMarksInput" placeholder="Marks">
-            <div class="modal-actions">
-                <button class="cancel-btn" onclick="closeEditModal()">Cancel</button>
-                <button class="save-btn" onclick="saveEdit()">Save Changes</button>
+        <section class="card">
+            <input id="search" placeholder="Search students..." oninput="showStudents()" {% if not logged_in %}disabled{% endif %}>
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>ID</th><th>Name</th><th>Course</th><th>Department</th><th>Gender</th><th>Age</th><th>Actions</th></tr></thead>
+                    <tbody id="rows"></tbody>
+                </table>
             </div>
-        </div>
-    </div>
+        </section>
+    </main>
 
     <script>
-        // Connecting to the FastAPI Uvicorn Server running on port 8000
+        // Icons are drawn here, so they also show without internet
+        const editIcon = '<svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+        const trashIcon = '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6"/></svg>';
         const apiUrl = 'http://localhost:8000/students';
-        let allStudents = [];
-        let editingStudent = null;
+        const form = document.getElementById('addForm');
+        const keys = ['name', 'course', 'department', 'gender', 'age'];
+        let students = [];
+        let editingId = null;  // null means we are adding, not editing
 
+        function showMessage(text) {
+            document.getElementById('message').textContent = text;
+        }
+
+        // GET: load all students
         async function fetchStudents() {
             try {
-                const response = await fetch(apiUrl);
-                const dataResponse = await response.json();
-
-                // For FastAPI the response is { count: x, data: [...] }
-                allStudents = dataResponse.data || [];
-                renderStudents();
-                document.getElementById('statusMessage').textContent = '';
+                const result = await (await fetch(apiUrl)).json();
+                students = result.data;
+                showStudents();
             } catch (error) {
-                console.error("API error", error);
-                document.getElementById('statusMessage').textContent = 'Cannot connect to FastAPI server on port 8000.';
+                showMessage('Cannot connect to the server on port 8000.');
             }
         }
 
-        function renderStudents() {
-            const list = document.getElementById('studentList');
-            const emptyState = document.getElementById('emptyState');
-            list.innerHTML = '';
-
-            if (allStudents.length === 0) {
-                emptyState.style.display = 'flex';
-            } else {
-                emptyState.style.display = 'none';
-                allStudents.forEach(student => {
-                    const li = document.createElement('li');
-                    li.className = 'student-item';
-
-                    // Text (name + course, age and marks)
-                    const studentText = document.createElement('div');
-                    studentText.className = 'student-text';
-                    studentText.textContent = student.name;
-
-                    const details = document.createElement('small');
-                    details.className = 'student-details';
-                    details.textContent = `${student.course} | Age: ${student.age} | Marks: ${student.marks}`;
-                    studentText.appendChild(details);
-
-                    // Actions Container
-                    const actionsDiv = document.createElement('div');
-                    actionsDiv.className = 'student-actions';
-
-                    const editBtn = document.createElement('button');
-                    editBtn.className = 'icon-btn edit-btn';
-                    editBtn.innerHTML = '<i class="ph ph-pencil-simple"></i>';
-                    editBtn.onclick = () => openEditModal(student);
-
-                    const deleteBtn = document.createElement('button');
-                    deleteBtn.className = 'icon-btn delete-btn';
-                    deleteBtn.innerHTML = '<i class="ph ph-trash"></i>';
-                    deleteBtn.onclick = () => deleteStudent(student.id);
-
-                    actionsDiv.appendChild(editBtn);
-                    actionsDiv.appendChild(deleteBtn);
-
-                    li.appendChild(studentText);
-                    li.appendChild(actionsDiv);
-
-                    list.appendChild(li);
+        // Show only the students that match the search box
+        function showStudents() {
+            const text = document.getElementById('search').value.toLowerCase();
+            const rows = document.getElementById('rows');
+            rows.innerHTML = '';
+            students
+                .filter(s => ['id', ...keys.slice(0, 4)].some(k => String(s[k]).toLowerCase().includes(text)))
+                .forEach(s => {
+                    const row = rows.insertRow();
+                    ['id', ...keys].forEach(k => row.insertCell().textContent = s[k]);
+                    const actions = row.insertCell();
+                    actions.append(
+                        iconButton(editIcon, 'Edit', () => editStudent(s)),
+                        iconButton(trashIcon, 'Delete', () => deleteStudent(s.id))
+                    );
                 });
-            }
         }
 
-        async function addStudent() {
-            const name = document.getElementById('nameInput').value.trim();
-            const course = document.getElementById('courseInput').value.trim();
-            const age = document.getElementById('ageInput').value.trim();
-            const marks = document.getElementById('marksInput').value.trim();
-            if (!name || !course || !age || !marks) return;
+        function iconButton(icon, label, action) {
+            const button = document.createElement('button');
+            button.title = label;
+            button.innerHTML = icon;
+            button.onclick = action;
+            return button;
+        }
 
-            // Generate an integer ID for post request
-            const newId = Math.floor(Math.random() * 2000000000); // within int32 bounds
+        // Fill the form with the student's current details
+        function editStudent(student) {
+            editingId = student.id;
+            keys.forEach(k => form.elements[k].value = student[k]);
+            showMessage(`Editing student ID ${student.id}`);
+            form.scrollIntoView();
+        }
 
+        function clearForm() {
+            editingId = null;
+            form.reset();
+            showMessage('');
+        }
+
+        // POST adds a new student, PUT updates an existing one
+        form.onsubmit = async event => {
+            event.preventDefault();
+            const data = Object.fromEntries(new FormData(form));
+            data.age = Number(data.age);
             try {
-                await fetch(apiUrl, {
-                    method: 'POST',
+                const response = await fetch(editingId ? `${apiUrl}/${editingId}` : apiUrl, {
+                    method: editingId ? 'PUT' : 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        id: newId,
-                        name: name,
-                        age: Number(age),
-                        course: course,
-                        marks: Number(marks)
-                    })
+                    body: JSON.stringify(data)
                 });
-                document.getElementById('nameInput').value = '';
-                document.getElementById('courseInput').value = '';
-                document.getElementById('ageInput').value = '';
-                document.getElementById('marksInput').value = '';
+                if (!response.ok) return showMessage('Could not save. Check the values.');
+                const result = await response.json();
+                clearForm();
+                showMessage(result.message);
                 fetchStudents();
-            } catch (e) {
-                console.error(e);
+            } catch (error) {
+                showMessage('Cannot connect to the server on port 8000.');
             }
-        }
+        };
 
-        function handleKeyPress(event) {
-            if (event.key === 'Enter') addStudent();
-        }
-
+        // DELETE: remove a student after confirming
         async function deleteStudent(id) {
+            if (!confirm(`Delete student ID ${id}?`)) return;
             try {
                 await fetch(`${apiUrl}/${id}`, { method: 'DELETE' });
+                clearForm();
                 fetchStudents();
-            } catch (e) {
-                console.error(e);
+            } catch (error) {
+                showMessage('Cannot connect to the server on port 8000.');
             }
         }
 
-        function openEditModal(student) {
-            editingStudent = student;
-            document.getElementById('editNameInput').value = student.name;
-            document.getElementById('editCourseInput').value = student.course;
-            document.getElementById('editAgeInput').value = student.age;
-            document.getElementById('editMarksInput').value = student.marks;
-            document.getElementById('editModal').classList.add('visible');
-            setTimeout(() => document.getElementById('editNameInput').focus(), 100);
-        }
-
-        function closeEditModal() {
-            editingStudent = null;
-            document.getElementById('editModal').classList.remove('visible');
-        }
-
-        async function saveEdit() {
-            if (!editingStudent) return;
-            const name = document.getElementById('editNameInput').value.trim();
-            const course = document.getElementById('editCourseInput').value.trim();
-            const age = document.getElementById('editAgeInput').value.trim();
-            const marks = document.getElementById('editMarksInput').value.trim();
-            if (name && course && age && marks) {
-                try {
-                    await fetch(`${apiUrl}/${editingStudent.id}`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            id: editingStudent.id,
-                            name: name,
-                            age: Number(age),
-                            course: course,
-                            marks: Number(marks)
-                        })
-                    });
-                    fetchStudents();
-                } catch (e) {
-                    console.error(e);
-                }
-            }
-            closeEditModal();
-        }
-
-        // Init
-        fetchStudents();
+        {% if logged_in %}fetchStudents();{% endif %}
     </script>
 </body>
-
 </html>

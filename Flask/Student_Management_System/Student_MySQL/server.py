@@ -1,81 +1,71 @@
-# ============================================================
-# 🎓 FastAPI Student Management System (CRUD) - MySQL Version
-# pip install fastapi uvicorn sqlalchemy pymysql
-# ============================================================
-
+# Student Management System (CRUD) - FastAPI + MySQL
+# First run in MySQL:  CREATE DATABASE student_db;
+# Uvicorn is the server that runs FastAPI
+import uvicorn
+# FastAPI builds the APIs; HTTPException returns errors
 from fastapi import FastAPI, HTTPException, Depends
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import create_engine, Column, Integer, String, Float
+# CORS lets the UI on another port call this API
+from fastapi.middleware.cors import CORSMiddleware
+# Pydantic checks the request data
+from pydantic import BaseModel, ConfigDict, Field
+# SQLAlchemy connects Python to MySQL
+from sqlalchemy import create_engine, Column, Integer, String
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
-# ------------------------------------------------------------
-# 🚀 App
-# ------------------------------------------------------------
-from fastapi.middleware.cors import CORSMiddleware
-
+# Create the FastAPI app
 app = FastAPI()
 
+# Allow requests from the browser page
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["*"]
 )
 
-# ------------------------------------------------------------
-# 🗄️ MySQL Configuration
-# ------------------------------------------------------------
+# MySQL configuration: mysql+pymysql://username:password@host:port/database
 DATABASE_URL = "mysql+pymysql://root:root@localhost:3306/student_db"
 
-'''
-mysql+pymysql://root:root@localhost:3306/student_db
-│      │         │    │    │         │    │
-│      │         │    │    │         │    └── Database name
-│      │         │    │    │         └────── Port
-│      │         │    │    └──────────────── Hostname
-│      │         │    └───────────────────── Password
-│      │         └────────────────────────── Username
-│      └──────────────────────────────────── Driver
-└─────────────────────────────────────────── Database type
-'''
-
+# Engine manages the database connection
 engine = create_engine(DATABASE_URL)
-
+# A session is used to run queries
 SessionLocal = sessionmaker(bind=engine)
-
+# Parent class for table models
 Base = declarative_base()
 
-# ------------------------------------------------------------
-# 🧱 Table Model
-# ------------------------------------------------------------
+
+# Each attribute below is a column in the students table
 class StudentDB(Base):
-    __tablename__ = "students"
+    __tablename__ = "students"  # new table with the extra columns
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(255))
-    age = Column(Integer)
-    course = Column(String(255))
-    marks = Column(Float)
+    id = Column(Integer, primary_key=True, index=True)  # auto increment
+    name = Column(String(100), nullable=False)
+    age = Column(Integer, nullable=False)
+    course = Column(String(100), nullable=False)
+    department = Column(String(100), nullable=False)
+    gender = Column(String(10), nullable=False)
 
-# Create table
+
+# Creates the table if it does not exist
 Base.metadata.create_all(bind=engine)
 
-# ------------------------------------------------------------
-# 🧾 Schema (Pydantic)
-# ------------------------------------------------------------
-class Student(BaseModel):
-    id: int
-    name: str
-    age: int
-    course: str
-    marks: float
 
+# Request body: required fields and their limits
+class Student(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    age: int = Field(ge=1, le=120)
+    course: str = Field(min_length=1, max_length=100)
+    department: str = Field(min_length=1, max_length=100)
+    gender: str = Field(min_length=1, max_length=10)
+
+
+# Response data: the same fields plus id
+class StudentOut(Student):
+    id: int
     model_config = ConfigDict(from_attributes=True)
 
-# ------------------------------------------------------------
-# 🔌 DB Dependency
-# ------------------------------------------------------------
+
+# Opens a session for each request and closes it afterwards
 def get_db():
     db = SessionLocal()
     try:
@@ -83,87 +73,84 @@ def get_db():
     finally:
         db.close()
 
-# ------------------------------------------------------------
-# 🏠 Home
-# ------------------------------------------------------------
+
+# Home route to check that the API is running
 @app.get("/")
 def home():
-    return {"message": "FastAPI + MySQL Student Management 🚀"}
+    return {"message": "FastAPI + MySQL Student Management System"}
 
-# ------------------------------------------------------------
-# ✅ CREATE
-# ------------------------------------------------------------
-@app.post("/students")
-def create_student(student: Student, db: Session = Depends(get_db)):
-    existing = db.query(StudentDB).filter(StudentDB.id == student.id).first()
-    if existing:
-        raise HTTPException(status_code=400, detail="ID already exists")
 
+# CREATE: add a new student (201 = created)
+@app.post("/students", status_code=201)
+def add_student(data: Student, db: Session = Depends(get_db)):
     new_student = StudentDB(
-        id=student.id,
-        name=student.name,
-        age=student.age,
-        course=student.course,
-        marks=student.marks
+        name=data.name,
+        age=data.age,
+        course=data.course,
+        department=data.department,
+        gender=data.gender
     )
 
     db.add(new_student)
     db.commit()
     db.refresh(new_student)
 
-    return {"message": "Created", "data": Student.model_validate(new_student)}
+    return {"message": "Student added successfully"}
 
-# ------------------------------------------------------------
-# ✅ READ ALL
-# ------------------------------------------------------------
+
+# READ: get all students
 @app.get("/students")
-def get_all(db: Session = Depends(get_db)):
+def get_students(db: Session = Depends(get_db)):
     students = db.query(StudentDB).all()
-    return {"count": len(students), "data": [Student.model_validate(s) for s in students]}
+    return {"count": len(students), "data": [StudentOut.model_validate(s) for s in students]}
 
-# ------------------------------------------------------------
-# ✅ READ ONE
-# ------------------------------------------------------------
+
+# READ: get one student; {student_id} is a path parameter
 @app.get("/students/{student_id}")
-def get_one(student_id: int, db: Session = Depends(get_db)):
+def get_student(student_id: int, db: Session = Depends(get_db)):
     student = db.query(StudentDB).filter(StudentDB.id == student_id).first()
 
     if not student:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail="Student not found")
 
-    return Student.model_validate(student)
+    return StudentOut.model_validate(student)
 
-# ------------------------------------------------------------
-# ✅ UPDATE
-# ------------------------------------------------------------
+
+# UPDATE: change the details of one student
 @app.put("/students/{student_id}")
-def update(student_id: int, updated: Student, db: Session = Depends(get_db)):
+def update_student(student_id: int, data: Student, db: Session = Depends(get_db)):
     student = db.query(StudentDB).filter(StudentDB.id == student_id).first()
 
     if not student:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail="Student not found")
 
-    student.name = updated.name
-    student.age = updated.age
-    student.course = updated.course
-    student.marks = updated.marks
+    student.name = data.name
+    student.age = data.age
+    student.course = data.course
+    student.department = data.department
+    student.gender = data.gender
 
     db.commit()
     db.refresh(student)
 
-    return {"message": "Updated", "data": Student.model_validate(student)}
+    return {"message": "Student updated successfully"}
 
-# ------------------------------------------------------------
-# ✅ DELETE
-# ------------------------------------------------------------
+
+# DELETE: remove one student
 @app.delete("/students/{student_id}")
-def delete(student_id: int, db: Session = Depends(get_db)):
+def delete_student(student_id: int, db: Session = Depends(get_db)):
     student = db.query(StudentDB).filter(StudentDB.id == student_id).first()
 
     if not student:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail="Student not found")
 
     db.delete(student)
     db.commit()
 
-    return {"message": "Deleted"}
+    return {"message": "Student deleted successfully"}
+
+
+# Runs only when this file is started with python
+if __name__ == "__main__":
+    # Running API server on port 8000
+    uvicorn.run(app, port=8000)

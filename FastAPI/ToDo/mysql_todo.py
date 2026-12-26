@@ -40,7 +40,7 @@ Base = declarative_base()
 # 🧱 Table Model
 # ------------------------------------------------------------
 class TodoDB(Base):
-    __tablename__ = "todos"
+    __tablename__ = "todo"
 
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String(255))
