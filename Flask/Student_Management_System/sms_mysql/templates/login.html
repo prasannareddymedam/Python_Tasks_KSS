@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block content %}
+<form class="card pop narrow" method="post">
+    <img class="float" src="{{ url_for('static', filename='hero.svg') }}" alt="">
+    <h2>Welcome back</h2>
+    <input name="username" placeholder="Username" required autofocus>
+    <input name="password" id="password" type="password" placeholder="Password" required>
+    <label><input type="checkbox" onclick="password.type = this.checked ? 'text' : 'password'"> Show password</label>
+    <button>Log in</button>
+    <p class="error">{{ error }}</p>
+</form>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="hero">
+    <div class="pop">
+        <h1>Student Management System</h1>
+        <p>Add, search, update and track students in one simple place.</p>
+        <a class="btn" href="{{ '/dashboard' if logged_in else '/login' }}">Get started →</a>
+    </div>
+    <img class="pop float" src="{{ url_for('static', filename='hero.svg') }}" alt="Graduation illustration">
+</section>
+<section class="grid">
+    <div class="card pop"><h3>⚡ Quick entry</h3><p>Add a student in seconds.</p></div>
+    <div class="card pop"><h3>🔍 Smart search</h3><p>Find by name, course or department.</p></div>
+    <div class="card pop"><h3>📈 Departments</h3><p>See counts for every department.</p></div>
+</section>
+{% endblock %}

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Student Management System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body data-api="{{ api_url }}">
+    <div id="loader"><div class="spinner"></div></div>
+    <nav>
+        <b>🎓 Students Data</b>
+        <a href="/">🏠 Home</a>
+        {% if not logged_in %}<a href="/login">🔑 Login</a>{% endif %}
+        <a href="/dashboard">📊 Dashboard</a>
+        <a href="/add">➕ Add</a>
+        <a href="/departments">🏫 Departments</a>
+        {% if logged_in %}<a href="/logout">🚪 Logout</a>{% endif %}
+    </nav>
+    <main>{% block content %}{% endblock %}</main>
+    <div id="toast"></div>
+    <!-- Motion is the new name of Framer Motion (plain JavaScript version) -->
+    <script src="https://cdn.jsdelivr.net/npm/motion@11.11.13/dist/motion.js"></script>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
